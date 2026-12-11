@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Administrator mode",
+    "description": "Open the single administrator conversation from the sidebar and add session and workspace management tools for authorized conversations. Does not grant permissions or change sandbox or approval settings."
+  }
+}

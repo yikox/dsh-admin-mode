@@ -139,5 +139,17 @@
             disabled: true
     - id: admin-mode
       name: dsh-admin-mode
+      isolate:
+        tools: dsh-admin-cua
+        systemPrompt: dsh-admin-cua
     - id: admin-session-tools
       name: dsh-admin-mode/session-tools
+
+# rc.5 只接受单个预设。仅在工具和提示词都交给同一个私有接收器时，才由它分发给各会话。
+- id: cua
+  name: '@deepseek-ai/dsh-experimental-cua-macos'
+  isolate:
+    tools: dsh-admin-cua
+    systemPrompt: dsh-admin-cua
+  config:
+    agentPreset: !!js "ctx.tools === ctx.systemPrompt ? false : 'ptc'"

@@ -1,3 +1,5 @@
+import { installComputerUse } from './computer-use.js'
+
 const PRESET_ID = 'admin'
 const SESSION_ID = 'session-dsh-admin-mode'
 const TITLE = '管理员模式'
@@ -27,6 +29,7 @@ function wrap(service, key, decorate) {
 }
 
 export function apply(ctx) {
+  installComputerUse(ctx, TARGET)
   const controller = ctx.sessionController
   const registry = ctx.workspaceRegistry
   const presets = ctx.agentPresets

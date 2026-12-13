@@ -54,7 +54,7 @@ export function createSessionEditTools(ctx, { accessFor }) {
     },
     {
       name: 'session_archive',
-      description: 'Archive one DSH conversation by exact Session ID, regardless of its workspace. Preserves chat history. DSH may clean up the session’s clean Git worktree. Does not force ongoing work to stop.',
+      description: 'Archive a DSH conversation by exact Session ID across workspaces. Preserves history and does not force work to stop. DSH may remove a clean Git worktree outside the sandbox, even in read-only mode.',
       parameters: object({
         sessionId: { ...string, description: 'Exact Session ID of the conversation to archive.' },
       }),

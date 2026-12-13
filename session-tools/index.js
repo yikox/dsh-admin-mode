@@ -6,7 +6,7 @@ import { createToolGuards } from './tool-support.js'
 import { createWorkspaceTools } from './workspace-tools.js'
 
 export const inject = [
-  'tools', 'agents', 'sessions', 'sessionController', 'sessionQuery', 'sessionPersistence',
+  'tools', 'agents', 'sessions', 'sessionController', 'sessionQuery', 'sessionData', 'sessionPersistence',
   'workspaceController', 'workspaceRegistry', 'agentPresets', 'sandboxPolicy', 'llm',
 ]
 

@@ -1,19 +1,16 @@
-import { installComputerUse } from './computer-use.js'
-
 const PRESET_ID = 'admin'
 const SESSION_ID = 'session-dsh-admin-mode'
 const TITLE = '管理员模式'
 const TARGET = Object.freeze({ sessionId: SESSION_ID, agentPreset: PRESET_ID })
 
 export const inject = [
-  'agentLoop', 'agentPresets', 'agents', 'sessionController', 'sessionPersistence', 'sessions', 'workspaceRegistry',
+  'agentPresets', 'agents', 'sessionController', 'sessionData', 'sessionPersistence', 'sessions', 'workspaceRegistry',
 ]
 
 function remoteFailure(message, code = 'gateway/bad-request', details = {}) {
   return Object.assign(new Error(message), { isDSHRemoteError: true, code, details })
 }
 
-// rc.5 has no admission hook for session creation or preset selection.
 // Wrap only the relevant service instances; keep Cordis's ordinary caller binding.
 function wrap(service, key, decorate) {
   const own = Object.getOwnPropertyDescriptor(service, key)
@@ -29,7 +26,6 @@ function wrap(service, key, decorate) {
 }
 
 export function apply(ctx) {
-  installComputerUse(ctx, TARGET)
   const controller = ctx.sessionController
   const registry = ctx.workspaceRegistry
   const presets = ctx.agentPresets
@@ -89,22 +85,36 @@ export function apply(ctx) {
   }
 
   ctx.effect(function* () {
-    yield wrap(ctx.agents, 'create', original => async function (options) {
-      const { sessionId, meta, seed } = options
+    // Both new Agents and forks pass here. A fork is stored before agents.createFromData runs.
+    yield wrap(ctx.sessionData, 'create', original => async function (...args) {
+      const [headerOrId, metaOrOptions, options] = args
+      const byId = typeof headerOrId === 'string'
+      const meta = byId ? metaOrOptions : headerOrId
+      const sessionId = byId ? headerOrId : headerOrId.id
+      const seed = (byId ? options : metaOrOptions)?.seed
       const createsAdmin = meta?.agentPreset === PRESET_ID
       const inheritsAdmin = seed?.some(event => event.type === 'agent-preset/selected' && event.data.agentPreset === PRESET_ID)
       const isSubagent = meta?.origin === 'subagent'
       const reserved = sessionId === SESSION_ID
-      if (reserved ? createsAdmin && !meta.isSeeded && !isSubagent : !createsAdmin && !inheritsAdmin) {
-        return original.call(this, options)
+      const validAdmin = createsAdmin && !meta.isSeeded && !meta.origin && !seed?.length
+      if (reserved ? validAdmin : !createsAdmin && !inheritsAdmin) {
+        return original.apply(this, args)
       }
       // Standard delegation stays available inside the admin tree, but a child
       // never claims the reserved ordinary Session ID.
       if (!reserved && isSubagent && meta.parentSession !== undefined) {
         const parent = ctx.agents.get(meta.parentSession)
-        if (parent && presets.composedPreset(parent.ctx) === PRESET_ID) return original.call(this, options)
+        if (parent && presets.composedPreset(parent.ctx) === PRESET_ID) return original.apply(this, args)
       }
       throw remoteFailure('管理员模式只有一个独立会话。请使用左侧的「管理员模式」。')
+    })
+    // The first turn after resuming an unassigned Session now records its resolved default.
+    yield wrap(presets, 'resolve', original => async function (requested) {
+      if (requested === undefined && presets.defaultId === PRESET_ID) {
+        requested = presets.config.default
+        if (!requested || requested === PRESET_ID) throw remoteFailure('请先选择普通会话的默认预设。')
+      }
+      return original.call(this, requested)
     })
     yield wrap(presets, 'select', original => async function (agent, requested) {
       if ((requested === PRESET_ID) !== (agent.id === SESSION_ID)) {
@@ -144,14 +154,8 @@ export function apply(ctx) {
       }
       // The built-in client can nominate a blank admin row for normal reuse.
       // Drop that candidate without modifying the session or its draft.
-      const ordinaryDefault = agentPreset === undefined && presets.defaultId === PRESET_ID ? presets.config.default : undefined
-      if (sessionId !== SESSION_ID && ordinaryDefault === undefined) return original.call(this, request)
-      const ordinaryPreset = agentPreset ?? ordinaryDefault
-      return original.call(this, {
-        ...placement,
-        ...(sessionId === undefined || sessionId === SESSION_ID ? {} : { sessionId }),
-        ...(ordinaryPreset === undefined ? {} : { agentPreset: ordinaryPreset }),
-      })
+      if (sessionId !== SESSION_ID) return original.call(this, request)
+      return original.call(this, { ...placement, ...(agentPreset === undefined ? {} : { agentPreset }) })
     })
     yield () => lifetime.abort()
     const ready = ctx.get('appReady')

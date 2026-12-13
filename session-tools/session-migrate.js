@@ -91,6 +91,21 @@ function conversationCopy(records, signal) {
   return { events, title, turns: turn }
 }
 
+// Keep the copy cold. Preparing it replays the surface and appends the native end-of-seed marker.
+async function storeCopy(ctx, data) {
+  try {
+    const session = ctx.sessions.prepare(data, { mode: 'create' })
+    await data.flush()
+    try {
+      await ctx.get('sessionProjectionCache')?.write(session)
+    } catch (error) {
+      ctx.logger.warn('session_migrate: the copy was stored, but its title cache could not be refreshed', error)
+    }
+  } finally {
+    await data.close()
+  }
+}
+
 export async function migrateSession(ctx, { header, targetWorkspace, signal, check }) {
   const sourceSessionId = header.id
   const workspace = await resolveWorkspace(ctx.workspaceRegistry, targetWorkspace)
@@ -112,17 +127,9 @@ export async function migrateSession(ctx, { header, targetWorkspace, signal, che
   await verifyDestination(ctx.workspaceRegistry, workspace, path, workspaceTitle)
   check()
   const sessionId = `session-${randomUUID()}`
-  // Prepare validates the regenerated log without publishing or starting an Agent.
-  const prepared = ctx.sessions.prepare(sessionId, { meta: { cwd: path, isSeeded: false }, seed: copy.events })
-  signal.throwIfAborted()
-  const handle = await ctx.sessionPersistence.create(prepared.header, { signal })
+  const data = await ctx.sessionData.create(sessionId, { cwd: path }, { seed: copy.events, signal })
   try {
-    try {
-      await handle.append(copy.events)
-      await handle.flush()
-    } finally {
-      await handle.close()
-    }
+    await storeCopy(ctx, data)
   } catch (error) {
     throw new Error(`Copy ${sessionId} could not be verified after storage was opened. Check for that ID before retrying.`, { cause: error })
   }
@@ -137,15 +144,10 @@ export async function migrateSession(ctx, { header, targetWorkspace, signal, che
   }
 
   try {
-    ctx.get('sessionProjectionCache')?.coldSnapshot(prepared.header, 0, copy.events)
-  } catch (error) {
-    ctx.logger.warn('session_migrate: the copy was stored, but its title cache could not be refreshed', error)
-  }
-  try {
     ctx.emit('api-session/added', {
       sessionId, cwd: path, agentAvailable: false, running: false, blank: false,
-      formatStatus: 'current', updatedAt: prepared.header.createdAt,
-      projections: { kind: 'cached', asOfSeq: copy.events.length - 1, values: { title: copy.title } },
+      formatStatus: 'current', updatedAt: data.header.createdAt,
+      projections: { kind: 'cached', asOfSeq: data.seq - 1, values: { title: copy.title } },
     })
   } catch (error) {
     ctx.logger.warn('session_migrate: the copy was attached, but the session list could not be notified', error)

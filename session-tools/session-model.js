@@ -83,14 +83,14 @@ export function createSessionModelTool(ctx, { accessFor, readSessionHeader }) {
           const agent = attached()
           const projection = observation.projections?.values.modelSelection
           if (!projection) throw new Error('Recorded model settings are unavailable for this conversation.')
-          const current = choiceOf(agent?.model.current())
-          const recorded = choiceOf(projection.next)
-          const defaultModel = !agent && !recorded && access.allows('session/modelCatalog')
-            ? choiceOf(ctx.get('agentDefaultModel')?.currentSelection()) : null
-          return {
-            sessionId, loaded: !!agent, next: current ?? recorded ?? defaultModel, lastUsed: choiceOf(projection.lastUsed),
-            source: recorded ? 'recorded' : current ? 'live' : defaultModel ? 'host-default' : 'unknown',
+          let next = choiceOf(projection.next)
+          let source = next ? 'recorded' : 'unknown'
+          // Without a recorded choice, even a live Agent can read the deployment default.
+          if (!next && access.allows('models/catalog', undefined, {})) {
+            next = choiceOf(agent ? agent.model.current() : ctx.get('agentDefaultModel')?.currentSelection())
+            if (next) source = agent ? 'live' : 'host-default'
           }
+          return { sessionId, loaded: !!agent, next, lastUsed: choiceOf(projection.lastUsed), source }
         } finally {
           observation[Symbol.dispose]()
         }

@@ -39,13 +39,13 @@ window.__ModuleLoader__.load({
             title: 'Administrator mode', opening: 'Opening administrator mode…',
             failed: 'Could not open administrator mode. Try again.',
             accessDenied: 'You do not have permission to open administrator mode.',
-            workspaceRequired: 'Register an available workspace before opening administrator mode.',
+            workspaceRequired: 'Choose Add workspace in the sidebar, then open Administrator mode again.',
           },
           zh: {
             title: '管理员模式', opening: '正在打开管理员模式…',
             failed: '无法打开管理员模式，请重试。',
             accessDenied: '当前身份没有权限打开管理员模式。',
-            workspaceRequired: '请先登记一个可用的工作区，再打开管理员模式。',
+            workspaceRequired: '请先在侧栏点击「添加工作区」，再打开管理员模式。',
           },
         }))
         const t = ctx.locale.bind(namespace)
@@ -91,7 +91,7 @@ window.__ModuleLoader__.load({
             h('style', null, css),
             h('button', {
               type: 'button', className: 'dsh-admin-mode-button', onClick: open,
-              'aria-label': label, 'aria-busy': busy, title: error && !wide ? t(error) : label,
+              'aria-label': label, 'aria-busy': busy, 'aria-disabled': busy, title: error && !wide ? t(error) : label,
             }, h(Shield), wide ? h('strong', null, label) : null),
             h('span', {
               role: 'status', className: 'dsh-admin-mode-error',

@@ -153,7 +153,9 @@ async function collectTurnPrincipals(ctx, header, at, signal, remember, seen = n
           identity.attributed = true
         } else if (source?.kind === 'user' || source?.kind === 'retry') {
           if (header.origin !== 'subagent' || typeof source.rpcId === 'string') identity.attributed = true
-          else identity.fromParent = true
+        } else if (header.origin === 'subagent' && source?.kind === 'agent-message'
+          && source.form === 'relay' && source.senderSessionId === header.parentSession) {
+          identity.fromParent = true
         } else if (source?.kind === 'project-session-dispatch' && source.ownerRelay === true && header.origin !== 'subagent') {
           identity.attributed = true
         } else if (source?.kind === 'goal') {
@@ -178,7 +180,7 @@ async function collectTurnPrincipals(ctx, header, at, signal, remember, seen = n
     }
     if (!identity.fromParent) return identity.attributed
     // Only the first owned turn is attributable to the immutable creation edge.
-    // Later locally relayed child turns have no native sender principal in rc.5.
+    // Later relays identify the sender, but not which of its turns authorized the message.
     if (events.findIndex((event, i) => i >= inheritedEventCount && event.type === 'turn/start') !== at) return identity.attributed
   } finally {
     observed[Symbol.dispose]()

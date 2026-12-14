@@ -1,10 +1,13 @@
 const PRESET_ID = 'admin'
 const SESSION_ID = 'session-dsh-admin-mode'
+// Private picker intent, not a registered preset. DSH restores a blank admin session with the
+// original workspaceId and agentPreset: 'admin'; that must never reset a user-selected directory.
+const SWITCH_WORKSPACE = 'admin-switch-workspace'
 const TITLE = '管理员模式'
 const TARGET = Object.freeze({ sessionId: SESSION_ID, agentPreset: PRESET_ID })
 
 export const inject = [
-  'agentPresets', 'agents', 'sessionController', 'sessionData', 'sessionPersistence', 'sessions', 'workspaceRegistry',
+  'agentPresets', 'agents', 'sessionController', 'sessionData', 'sessionPersistence', 'sessions', 'workingDirectory', 'workspaceRegistry',
 ]
 
 function remoteFailure(message, code = 'gateway/bad-request', details = {}) {
@@ -77,6 +80,48 @@ export function apply(ctx) {
     return pending
   }
 
+  async function switchWorkspace(workspaceId, requestSignal) {
+    const workspace = registry.get(workspaceId)
+    const unavailable = () => remoteFailure('Workspace is no longer available.', 'workspace/not-found', { workspaceId })
+    if (!workspace) throw unavailable()
+    const { agent, error } = await controller.resolveAgent(SESSION_ID)
+    if (error) throw error
+    const { header } = agent.session
+    if (header.id !== SESSION_ID || header.agentPreset !== PRESET_ID || header.origin || header.isSeeded
+      || presets.presetForSession(agent.session) !== PRESET_ID) {
+      throw remoteFailure('Invalid administrator session.')
+    }
+
+    // Claim idle synchronously. New prompts wait for the directory and its write boundary to move together.
+    try {
+      return agent.runMaintenance(async signal => {
+        const control = AbortSignal.any([requestSignal, lifetime.signal, signal])
+        control.throwIfAborted()
+        const current = await registry.resolveByPath(workspace.path).catch(() => undefined)
+        if (current !== workspace || registry.get(workspaceId) !== workspace) throw unavailable()
+        if (ctx.workingDirectory.host(agent.session)) {
+          throw remoteFailure('Switch to the local execution host first.')
+        }
+        const { nextTurn, nextStep } = agent.inbox
+        if (nextTurn.length || nextStep.some(message => message.source.kind === 'user')) {
+          throw remoteFailure('Resolve pending input before switching.', 'admin-mode/input-pending')
+        }
+        const previous = ctx.workingDirectory.get(agent.session)
+        const directory = await ctx.workingDirectory.set(agent, workspace.path, control)
+        // The destination may have been unregistered or redirected during filesystem validation.
+        if (directory !== workspace.path || registry.get(workspaceId) !== workspace) {
+          await ctx.workingDirectory.set(agent, previous, signal)
+          await ctx.sessions.flush(agent.session)
+          throw unavailable()
+        }
+        await ctx.sessions.flush(agent.session)
+      })
+    } catch {
+      // runMaintenance throws synchronously only when another task owns the agent.
+      throw remoteFailure('Administrator session is busy.', 'session/agent-busy', { reason: 'active work' })
+    }
+  }
+
   function seed() {
     if (lifetime.signal.aborted) return
     void ensure().catch(error => {
@@ -135,16 +180,26 @@ export function apply(ctx) {
     })
     yield wrap(controller, 'create', original => async function (request) {
       const { sessionId, agentPreset, ...placement } = request
-      if (agentPreset === PRESET_ID) {
+      const switching = sessionId === SESSION_ID && agentPreset === SWITCH_WORKSPACE
+      if (agentPreset === PRESET_ID || switching) {
         if (sessionId !== SESSION_ID) {
           throw remoteFailure('管理员会话不能通过普通新建操作创建。请从左侧的「管理员模式」打开。')
         }
         const callCtx = this.ctx
-        const peer = callCtx && 'invocation' in callCtx ? callCtx.invocation?.peer : undefined
-        if (peer !== undefined && peer.principal.kind !== 'owner') {
+        const invocation = callCtx && 'invocation' in callCtx ? callCtx.invocation : undefined
+        // A workspace change grants write access there. Accept only a direct owner UI request, never a tool call.
+        if ((invocation || switching) && invocation?.peer?.principal.kind !== 'owner') {
           throw remoteFailure('Only the profile owner can open administrator mode.', 'remote-access/denied', {
             action: 'session/create', reason: 'administrator-mode-owner-only',
           })
+        }
+        if (placement.cwd !== undefined) throw remoteFailure('Choose a registered workspace, not a directory path.')
+        if (switching) {
+          if (invocation.request.namespace !== 'session' || invocation.request.method !== 'create' || !placement.workspaceId) {
+            throw remoteFailure('Use the administrator workspace picker.')
+          }
+          await switchWorkspace(placement.workspaceId, invocation.signal)
+          return TARGET
         }
         const target = await ensure()
         lifetime.signal.throwIfAborted()

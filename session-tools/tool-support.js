@@ -36,7 +36,8 @@ export async function resolveWorkspace(registry, selector, visible = () => true)
   if (typeof selector !== 'string' || !selector.trim() || selector.length > 4_096 || selector.includes('\0')) {
     throw new Error('Provide an existing workspace name, ID, or absolute directory.')
   }
-  const name = selector.trim()
+  // A canonical workspace path can end in whitespace; never silently redirect it to a sibling.
+  const name = isAbsolute(selector) ? selector : selector.trim()
   if (isAbsolute(name)) {
     const workspace = await registry.resolveByPath(name).catch(error => {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined

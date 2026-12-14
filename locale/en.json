@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Administrator mode",
-    "description": "Open Administrator mode in the sidebar for a single dedicated conversation. Enable the official Computer Use plugin to control approved macOS apps here without switching to PTC. Session and workspace tools still require DSH authorization. Sandbox and approval settings are unchanged."
+    "description": "Open Administrator mode in the sidebar and switch the admin workspace above the composer without losing the conversation. New file operations use the selected directory. Sandbox mode, approval settings, and DSH authorization still apply. Enable Computer Use to control approved macOS apps here."
   }
 }

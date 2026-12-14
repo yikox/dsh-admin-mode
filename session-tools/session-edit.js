@@ -3,7 +3,13 @@ import { checkArgs, displayTitle, exactId, nullable, object, output, resolveWork
 async function createBlankSession(ctx, access, { targetWorkspace, title, agentPreset }, signal) {
   const name = displayTitle(title)
   const registry = ctx.workspaceRegistry
-  const workspace = await resolveWorkspace(registry, targetWorkspace === undefined ? access.caller.session.header.cwd : targetWorkspace,
+  if (targetWorkspace === undefined) {
+    const { session } = access.caller
+    // The administrator picker moves the active root, not the immutable project in the header.
+    targetWorkspace = ctx.agentPresets.presetForSession(session) === 'admin'
+      ? ctx.sandboxPolicy.resolve({ session }).workspaceRoot : session.header.cwd
+  }
+  const workspace = await resolveWorkspace(registry, targetWorkspace,
     candidate => access.allows('workspace/follow', { kind: 'workspace', id: candidate.id }))
   const { id: workspaceId, title: workspaceTitle } = workspace
   if (agentPreset !== undefined && (typeof agentPreset !== 'string' || !agentPreset || agentPreset.length > 256
